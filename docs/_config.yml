@@ -1,0 +1,9 @@
+title: Járműfedélzeti Rendszerek II.
+description: Gyakorlati segédanyagok
+remote_theme: pmarsceill/just-the-docs
+
+# Ez a rész felel a navigáció sorrendjéért és a keresésért
+search_enabled: true
+heading_anchors: true
+
+color_scheme: bme
