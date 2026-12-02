@@ -1,143 +1,73 @@
-#include <avr/io.h>
 #include <avr/interrupt.h>
-#include <stdint.h>
+#include <avr/io.h>
+#include <stdio.h>
+#include <util/atomic.h>
 
-#define F_CPU 8000000UL
+#include "can.h"
+#include "lcd.h"
 
-#define TRUE  1u
-#define FALSE 0u
-#define PD0_ENA_DELAY 80
+#define ADC_TX_ID 0x7FFu
+#define LCD_COLUMNS 16u
 
-volatile uint8_t timer_task_10ms  = FALSE;
-volatile uint8_t timer_task_100ms = FALSE;
-volatile uint8_t timer_task_500ms = FALSE;
-volatile uint8_t timer_task_1s    = FALSE;
+static volatile bool task_100ms;
+static volatile uint16_t adc_sample;
 
-uint8_t timer_cnt = 0u;
-uint8_t PB0_pushed = 0;
-uint8_t PD0_re_enable_cnt = 0;
-uint16_t adc_result = 0;
-
-void port_init(void);
-void timer_init(void);
-void external_int_init(void);
-void ad_init(void);
-
-void port_init(void)
+ISR(TIMER0_COMP_vect)
 {
-	DDRF = (1 << PF0) |
-	(1 << PF1) |
-	(1 << PF2) |
-	(1 << PF3);
-	//bemenet, illetve felhúzó ellenállás
-	DDRB = (0<<PB0);
-	PORTB = (1<<PB0);
-	
-	//Kimenet beállítása
-	DDRA = 0xff;
-	
-	DDRD = (0<<PD0);
-	PORTD = (1<<PD0);
+    static uint8_t ticks;
+    if (++ticks == 10u) {
+        ticks = 0;
+        task_100ms = true;
+    }
 }
 
-void timer_init(void)
+ISR(ADC_vect)
 {
-	TCCR0A = (1 << WGM01) |
-	(1 << CS02)  |
-	(1 << CS00);
-
-	OCR0A = 77;
-	TIMSK0 = (1 << OCIE0A);
+    adc_sample = ADC;
 }
 
-void external_int_init(void){
-	EICRA = (1<<ISC01)|(0<<ISC00);
-	EIMSK = (1<<INT0);
-}
-
-void ad_init(void){
-	ADMUX = 0;
-	ADCSRA = (1<<ADEN) | (1<<ADIE) | (1<<ADPS2)| (1<<ADPS1)| (1<<ADPS0);
+static void lcd_show_adc(uint16_t sample)
+{
+    char line[LCD_COLUMNS + 1u];
+    snprintf(line, sizeof line, "ADC: %4u       ", (unsigned)sample);
+    lcd_set_cursor_position(0);
+    lcd_write_string(line);
 }
 
 int main(void)
 {
-	port_init();
-	timer_init();
-	//Ez mindig a sei() elõtt legyen!!!!
-	external_int_init();
-	ad_init();
-	sei(); //Globálisan engedélyezi az interruptokat
+    lcd_init();
+    lcd_show_adc(0);
+    can_init();
 
-	while(1)
-	{
-		if(timer_task_10ms)
-		{
-			timer_task_10ms = FALSE;
-			PORTF ^= (1 << PF0);
-			
-			if((PINB & (1<<PB0)) == 0 && PB0_pushed == 0){
-				//gomb lenyomása
-				PORTA ^= 0x01;
-				PB0_pushed = 1;
-			}
-			if((PINB & (1<<PB0)) == (1<<PB0) && PB0_pushed == 1){
-				//gomb felengedése
-				PB0_pushed=0;
-			}
-			
-			if(PD0_re_enable_cnt<PD0_ENA_DELAY)
-				PD0_re_enable_cnt +=10;
-		}
+    /* PF0/ADC0, external AREF, ADC clock 8 MHz / 128. */
+    DDRF &= ~_BV(DDF0);
+    PORTF &= ~_BV(PF0);
+    ADMUX = 0;
+    ADCSRA = _BV(ADEN) | _BV(ADIE) | _BV(ADPS2) | _BV(ADPS1) | _BV(ADPS0);
+    ADCSRA |= _BV(ADSC);
 
-		if(timer_task_100ms)
-		{
-			timer_task_100ms = FALSE;
-			PORTF ^= (1 << PF1);
-			//elindítjuk az AD átalakítást
-			ADCSRA |= (1<<ADSC);
-			PORTA = adc_result >>2;
-		}
+    /* Timer0 CTC: 78 counts at 8 MHz / 1024, about 10 ms per tick. */
+    OCR0A = 77;
+    TCCR0A = _BV(WGM01) | _BV(CS02) | _BV(CS00);
+    TIMSK0 = _BV(OCIE0A);
+    sei();
 
-		if(timer_task_500ms)
-		{
-			timer_task_500ms = FALSE;
-			PORTF ^= (1 << PF2);
-		}
+    for (;;) {
+        bool run_task;
+        uint16_t sample;
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+            run_task = task_100ms;
+            task_100ms = false;
+            sample = adc_sample;
+        }
+        if (!run_task) {
+            continue;
+        }
 
-		if(timer_task_1s)
-		{
-			timer_task_1s = FALSE;
-			PORTF ^= (1 << PF3);
-		}
-	}
-}
-
-ISR(TIMER0_COMP_vect)
-{
-	timer_task_10ms = TRUE;
-	timer_cnt++;
-
-	if((timer_cnt % 10u) == 0u)
-	timer_task_100ms = TRUE;
-
-	if((timer_cnt % 50u) == 0u)
-	timer_task_500ms = TRUE;
-
-	if(timer_cnt >= 100u)
-	{
-		timer_task_1s = TRUE;
-		timer_cnt = 0u;
-	}
-}
-
-ISR(INT0_vect){
-	if(PD0_re_enable_cnt>= PD0_ENA_DELAY){
-		PORTA ^= 0xff;
-		PD0_re_enable_cnt = 0;
-	}
-}
-
-ISR(ADC_vect){
-	adc_result = ADC;
+        ADCSRA |= _BV(ADSC);
+        const uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
+        can_try_send(ADC_TX_ID, false, data, sizeof data);
+        lcd_show_adc(sample);
+    }
 }

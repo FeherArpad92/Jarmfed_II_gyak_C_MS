@@ -102,12 +102,12 @@ Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját é
 
 ## 6. Megoldás és letölthető fájlok
 
-- [can_megoldas.c — a teljes órai program](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can_megoldas.c)
+- [main.c — a teljes órai program](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/main.c)
 - [can.c — az AT90CAN128 CAN-meghajtója](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.c)
 - [can.h — a meghajtó fejléce](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.h)
 - [jarmfed_projektfeladatok_v1.dbc — az eredeti projektadatbázis](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc)
 
-Microchip Studio alatt a `can_megoldas.c`, `can.c` és `can.h` fájlokhoz az előző gyakorlat LCD-modulja kell. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
+Microchip Studio alatt a `main.c`, `can.c` és `can.h` fájlokhoz az előző gyakorlat LCD-modulja kell. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
 
 ## Ellenőrző kérdések
 
