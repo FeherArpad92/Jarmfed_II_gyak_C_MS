@@ -1,143 +1,178 @@
-#include <avr/io.h>
 #include <avr/interrupt.h>
-#include <stdint.h>
+#include <avr/io.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <util/atomic.h>
 
-#define F_CPU 8000000UL
+#include "can.h"
+#include "lcd.h"
 
-#define TRUE  1u
-#define FALSE 0u
-#define PD0_ENA_DELAY 80
+#define CAN_TX_MOB 2u
+#define CAN_RX_MOB 0u
+#define ADC_TX_ID 0x7FFu
+#define CAN_RX_ID 0x011u
+#define CAN_RX_EXPECTED_DLC 8u
+#define LCD_COLUMNS 16u
+#define BYTES_PER_VIEW 4u
 
-volatile uint8_t timer_task_10ms  = FALSE;
-volatile uint8_t timer_task_100ms = FALSE;
-volatile uint8_t timer_task_500ms = FALSE;
-volatile uint8_t timer_task_1s    = FALSE;
+typedef struct {
+    uint8_t length;
+    uint8_t data[8];
+    bool length_warning;
+} can_rx_frame_t;
 
-uint8_t timer_cnt = 0u;
-uint8_t PB0_pushed = 0;
-uint8_t PD0_re_enable_cnt = 0;
-uint16_t adc_result = 0;
+static volatile can_rx_frame_t rx_frame;
+static volatile bool rx_ready;
+static volatile bool task_100ms;
+static volatile uint16_t adc_sample;
 
-void port_init(void);
-void timer_init(void);
-void external_int_init(void);
-void ad_init(void);
-
-void port_init(void)
+ISR(TIMER0_COMP_vect)
 {
-	DDRF = (1 << PF0) |
-	(1 << PF1) |
-	(1 << PF2) |
-	(1 << PF3);
-	//bemenet, illetve felhúzó ellenállás
-	DDRB = (0<<PB0);
-	PORTB = (1<<PB0);
-	
-	//Kimenet beállítása
-	DDRA = 0xff;
-	
-	DDRD = (0<<PD0);
-	PORTD = (1<<PD0);
+    static uint8_t ticks;
+    if (++ticks == 10u) {
+        ticks = 0;
+        task_100ms = true;
+    }
 }
 
-void timer_init(void)
+ISR(ADC_vect)
 {
-	TCCR0A = (1 << WGM01) |
-	(1 << CS02)  |
-	(1 << CS00);
-
-	OCR0A = 77;
-	TIMSK0 = (1 << OCIE0A);
+    adc_sample = ADC;
 }
 
-void external_int_init(void){
-	EICRA = (1<<ISC01)|(0<<ISC00);
-	EIMSK = (1<<INT0);
+ISR(CANIT_vect)
+{
+    const uint8_t saved_page = CANPAGE;
+    CANPAGE = CAN_RX_MOB << 4;
+    const uint8_t status = CANSTMOB;
+
+    if (status & _BV(RXOK)) {
+        const uint8_t dlc = CANCDMOB & 0x0Fu;
+        const uint8_t length = dlc > 8u ? 8u : dlc;
+        for (uint8_t i = 0; i < length; ++i) {
+            rx_frame.data[i] = CANMSG;
+        }
+        rx_frame.length = length;
+        rx_frame.length_warning = (status & _BV(DLCW)) != 0;
+        rx_ready = true;
+        CAN_ReceiveEnableMob(CAN_RX_MOB, CAN_RX_ID, FALSE, CAN_RX_EXPECTED_DLC);
+    }
+
+    CANPAGE = saved_page;
 }
 
-void ad_init(void){
-	ADMUX = 0;
-	ADCSRA = (1<<ADEN) | (1<<ADIE) | (1<<ADPS2)| (1<<ADPS1)| (1<<ADPS0);
+static bool can_take_rx(can_rx_frame_t *frame)
+{
+    bool ready = false;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        if (rx_ready) {
+            *frame = rx_frame;
+            rx_ready = false;
+            ready = true;
+        }
+    }
+    return ready;
+}
+
+static void lcd_show_first_row(const char *text)
+{
+    lcd_set_cursor_position(0);
+    for (uint8_t col = 0; col < LCD_COLUMNS; ++col) {
+        lcd_write_char(*text ? *text++ : ' ');
+    }
+}
+
+static void lcd_show_summary(uint16_t sample, const can_rx_frame_t *frame)
+{
+    char line[LCD_COLUMNS + 1u];
+    if (frame) {
+        snprintf(line, sizeof line, "A%4u RX%03X/%u%c",
+                 (unsigned)sample, CAN_RX_ID, (unsigned)frame->length,
+                 frame->length_warning ? '!' : ' ');
+    } else {
+        snprintf(line, sizeof line, "ADC: %4u", (unsigned)sample);
+    }
+    lcd_show_first_row(line);
+}
+
+static void lcd_show_bytes(const can_rx_frame_t *frame, uint8_t offset)
+{
+    char line[LCD_COLUMNS + 1u];
+    const char hex[] = "0123456789ABCDEF";
+    uint8_t pos = 0;
+    line[pos++] = 'R';
+    line[pos++] = 'X';
+    line[pos++] = '0' + offset;
+    for (uint8_t i = 0; i < BYTES_PER_VIEW && offset + i < frame->length; ++i) {
+        const uint8_t byte = frame->data[offset + i];
+        line[pos++] = ' ';
+        line[pos++] = hex[byte >> 4];
+        line[pos++] = hex[byte & 0x0Fu];
+    }
+    line[pos] = '\0';
+    lcd_show_first_row(line);
 }
 
 int main(void)
 {
-	port_init();
-	timer_init();
-	//Ez mindig a sei() elõtt legyen!!!!
-	external_int_init();
-	ad_init();
-	sei(); //Globálisan engedélyezi az interruptokat
+    lcd_init();
+    lcd_show_summary(0, NULL);
+    can_init();
+    CAN_ReceiveEnableMob(CAN_RX_MOB, CAN_RX_ID, FALSE, CAN_RX_EXPECTED_DLC);
 
-	while(1)
-	{
-		if(timer_task_10ms)
-		{
-			timer_task_10ms = FALSE;
-			PORTF ^= (1 << PF0);
-			
-			if((PINB & (1<<PB0)) == 0 && PB0_pushed == 0){
-				//gomb lenyomása
-				PORTA ^= 0x01;
-				PB0_pushed = 1;
-			}
-			if((PINB & (1<<PB0)) == (1<<PB0) && PB0_pushed == 1){
-				//gomb felengedése
-				PB0_pushed=0;
-			}
-			
-			if(PD0_re_enable_cnt<PD0_ENA_DELAY)
-				PD0_re_enable_cnt +=10;
-		}
+    /* PF0/ADC0, external AREF, ADC clock 8 MHz / 128. */
+    DDRF &= ~_BV(DDF0);
+    PORTF &= ~_BV(PF0);
+    ADMUX = 0;
+    ADCSRA = _BV(ADEN) | _BV(ADIE) | _BV(ADPS2) | _BV(ADPS1) | _BV(ADPS0);
+    ADCSRA |= _BV(ADSC);
 
-		if(timer_task_100ms)
-		{
-			timer_task_100ms = FALSE;
-			PORTF ^= (1 << PF1);
-			//elindítjuk az AD átalakítást
-			ADCSRA |= (1<<ADSC);
-			PORTA = adc_result >>2;
-		}
+    /* Timer0 CTC: 78 counts at 8 MHz / 1024, about 10 ms per tick. */
+    OCR0A = 77;
+    TCCR0A = _BV(WGM01) | _BV(CS02) | _BV(CS00);
+    TIMSK0 = _BV(OCIE0A);
+    sei();
 
-		if(timer_task_500ms)
-		{
-			timer_task_500ms = FALSE;
-			PORTF ^= (1 << PF2);
-		}
+    can_rx_frame_t latest_frame = {0};
+    can_rx_frame_t shown_frame = {0};
+    bool has_frame = false;
+    uint8_t display_ticks = 0;
+    uint8_t view = 0;
 
-		if(timer_task_1s)
-		{
-			timer_task_1s = FALSE;
-			PORTF ^= (1 << PF3);
-		}
-	}
-}
+    for (;;) {
+        if (can_take_rx(&latest_frame)) {
+            has_frame = true;
+        }
 
-ISR(TIMER0_COMP_vect)
-{
-	timer_task_10ms = TRUE;
-	timer_cnt++;
+        bool run_task;
+        uint16_t sample;
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+            run_task = task_100ms;
+            task_100ms = false;
+            sample = adc_sample;
+        }
+        if (!run_task) {
+            continue;
+        }
 
-	if((timer_cnt % 10u) == 0u)
-	timer_task_100ms = TRUE;
+        ADCSRA |= _BV(ADSC);
+        uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
+        CAN_SendMob(CAN_TX_MOB, ADC_TX_ID, FALSE, sizeof data, data);
 
-	if((timer_cnt % 50u) == 0u)
-	timer_task_500ms = TRUE;
+        if (++display_ticks < 10u) {
+            continue;
+        }
+        display_ticks = 0;
 
-	if(timer_cnt >= 100u)
-	{
-		timer_task_1s = TRUE;
-		timer_cnt = 0u;
-	}
-}
-
-ISR(INT0_vect){
-	if(PD0_re_enable_cnt>= PD0_ENA_DELAY){
-		PORTA ^= 0xff;
-		PD0_re_enable_cnt = 0;
-	}
-}
-
-ISR(ADC_vect){
-	adc_result = ADC;
+        if (view == 0u) {
+            /* Keep one frame for the whole display cycle. */
+            shown_frame = latest_frame;
+            lcd_show_summary(sample, has_frame ? &shown_frame : NULL);
+            view = shown_frame.length > 0u ? 1u : 0u;
+        } else {
+            const uint8_t offset = (view - 1u) * BYTES_PER_VIEW;
+            lcd_show_bytes(&shown_frame, offset);
+            view = shown_frame.length > offset + BYTES_PER_VIEW ? 2u : 0u;
+        }
+    }
 }
