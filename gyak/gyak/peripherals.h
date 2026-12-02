@@ -1,10 +1,18 @@
-#ifndef PERIPHERALS_H_
-#define PERIPHERALS_H_
+/*
+ * timer.h
+ *
+ * Created: 9/23/2024 6:05:45 PM
+ *  Author: feherarpad
+ */
+
+
+#ifndef TIMER_H_
+#define TIMER_H_
 
 /******************************************************************************
 * Include files
 ******************************************************************************/
-#include <inttypes.h>
+
 
 /******************************************************************************
 * Types
@@ -24,11 +32,8 @@
 /******************************************************************************
 * Global Function Declarations
 ******************************************************************************/
-void port_init(void);
+void timer_init(void);
 void external_int_init(void);
 void ad_init(void);
-void timer_init(void);
 
-
-
-#endif /* PERIPHERALS_H_ */
+#endif /* TIMER_H_ */

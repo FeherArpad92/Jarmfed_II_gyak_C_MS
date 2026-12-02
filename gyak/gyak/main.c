@@ -1,6 +1,6 @@
 /******************************************************************************
- * Created: 2025.09.11.
- * Author : Feher Arpad
+ * Created:
+ * Author : Árpád Fehér
 ******************************************************************************/
  /******************************************************************************
 * Include files
@@ -8,115 +8,76 @@
 #include <avr/io.h>
 #include <inttypes.h>
 #include <avr/interrupt.h>
-
-#define F_CPU 8000000UL
-#include <util/delay.h>
 #include <stdio.h>
+
 #include "peripherals.h"
 #include "lcd.h"
+#include "uart.h"
+#include "can.h"
+
 /******************************************************************************
 * Macros
 ******************************************************************************/
-#define TRUE 1
-#define FALSE 0
-
 #define PD0_ENA_DELAY 80
 
 /******************************************************************************
 * Constants
 ******************************************************************************/
 
-
 /******************************************************************************
 * Global Variables
 ******************************************************************************/
 uint16_t timer_cnt=0;
-volatile uint8_t timer_task_10ms = FALSE, timer_task_100ms = FALSE, timer_task_500ms = FALSE, timer_task_1s = FALSE;
-volatile uint8_t PD0_re_enable_cnt=0;
-uint8_t PB0_pushed = FALSE;
-volatile uint16_t adc_result=0;
+volatile uint8_t timer_task_10ms=0, timer_task_100ms=0, timer_task_500ms=0, timer_task_1s=0;
+uint8_t PB0_pushed = 0;
+volatile uint8_t PD0_re_enable_cnt = 0;
+volatile uint16_t ad_value = 0;
 
+volatile uint8_t can_rx_data[8];
+uint32_t can_rx_id = 0x00000011;
+uint8_t can_rx_extended_id = FALSE;
+volatile uint8_t can_rx_length;
+volatile uint8_t can_msg_received=FALSE;
 /******************************************************************************
 * External Variables
 ******************************************************************************/
 
-
 /******************************************************************************
 * Local Function Declarations
 ******************************************************************************/
+void port_init(void);
+
 
 /******************************************************************************
 * Local Function Definitions
 ******************************************************************************/
 
+/*****************************************************************************
+* Function:         void port_init(void)
+* Description:      I/O portok inicializ?l?sa
+* Input:
+* Output:
+* Notes:
+******************************************************************************/
 void port_init(void)
 {
-	DDRA = 0xff;
-	DDRF = (0<<PF0) | (1<<PF1) | (1<<PF2) | (1<<PF3);
 
-	DDRD = (0<<PD0);
-	PORTD = (1<<PD0);
+	DDRF = (0<<PF0)| (1<<PF1) | (1<<PF2) | (1<<PF3);
+	PORTF = (0<<PF0)| (1<<PF1) | (1<<PF2) | (1<<PF3);
 
 	DDRB = (0<<PB0);
 	PORTB = (1<<PB0);
+
+	DDRA = 0xff;
+	PORTA = 0x00;
+
+	DDRD = 0x00; //PD0 extint
+	PORTD = 0x01; //PD0 extint
+
+	//LCD
+	DDRC = (1<<LCD_E) | (1<<LCD_RS) | (1<<LCD_D7) | (1<<LCD_D6) | (1<<LCD_D5) | (1<<LCD_D4);
+	PORTC = (0<<LCD_E) | (0<<LCD_RS) | (0<<LCD_D7) | (0<<LCD_D6) | (0<<LCD_D5) | (0<<LCD_D4);
 }
-
-
-void write_voltage(uint16_t ad_res)
-{
-	char string_for_write_ad[50];
-	int voltage = ((uint32_t)ad_res * 5000) /1024; // mV
-	sprintf(string_for_write_ad, "%d.%03d V",voltage/1000, voltage % 1000);
-	lcd_set_cursor_position(0);
-	lcd_write_string(string_for_write_ad);
-}
-
-void write_pi(float tort)
-{
-	char string_for_write[50];
-	uint8_t int_part = tort;
-	uint32_t float_part = (tort-int_part)*1000000;
-	sprintf(string_for_write,"%d.%ld",int_part,float_part);
-	lcd_set_cursor_position(0);
-	lcd_write_string(string_for_write);
-}
-
-void write_8bit(uint8_t num)
-{
-	lcd_set_cursor_position(0);
-	//uint8_t temp =num;
-	for(uint8_t i=0;i<8;i++)
-	{
-		//lcd_set_cursor_position(7-i);
-		//if((temp % 2)==0)
-		//{
-			//lcd_write_char('0');
-		//}
-		//else
-		//{
-			//lcd_write_char('1');
-		//}
-		//temp = temp/2;
-
-		if(num & (1<<(7-i)))
-		{
-			lcd_write_char('1');
-		}
-		else
-		{
-			lcd_write_char('0');
-		}
-	}
-}
-
-void write_hexa_num(uint16_t num)
-{
-	char string_for_write[50];
-	sprintf(string_for_write,"%x",num);
-	lcd_set_cursor_position(0);
-	lcd_write_string(string_for_write);
-}
-
 
 /******************************************************************************
 * Function:         int main(void)
@@ -132,93 +93,134 @@ int main(void)
 	external_int_init();
 	ad_init();
 	lcd_init();
-
+	uart_0_init(51);
+	can_init();
+	CAN_ReceiveEnableMob(0, can_rx_id, can_rx_extended_id, 8);	// enable reception on mob 0
 	sei();
 
-	/* Replace with your application code */
-
-	while(1)
+	// Végtelen ciklus
+	while (1)
 	{
+
 		if(timer_task_10ms)
 		{
-			if((PINB & (1<<PB0)) == 0 && PB0_pushed == FALSE)
+			if((PINB & (1<<PB0)) == 0 && PB0_pushed == 0)
 			{
 				PORTA ^=0x01;
-				PB0_pushed = TRUE;
+				PB0_pushed = 1;
 			}
+			if((PINB & (1<<PB0)) == (1<<PB0) && PB0_pushed == 1) PB0_pushed = 0;
 
-			if((PINB & (1<<PB0)) == (1<<PB0) && PB0_pushed == TRUE)
-			{
-				PB0_pushed=FALSE;
-			}
+			if(PD0_re_enable_cnt<PD0_ENA_DELAY) PD0_re_enable_cnt += 10; //pergésmentesítés
 
-
-			if(PD0_re_enable_cnt<PD0_ENA_DELAY) PD0_re_enable_cnt += 10;
-
-			//PORTF ^= (1<<PF0);
-			timer_task_10ms=FALSE;
+			PORTF ^= (1<<PF1);
+			ADCSRA |= (1<<ADSC);
+			timer_task_10ms = 0;
 		}
 
 		if(timer_task_100ms)
 		{
+			char string_for_write_ad[50];
+			char string_for_write_can[50];
+			int voltage = ((uint32_t)ad_value * 5000) / 1024; //feszültség millivoltban
+			sprintf(string_for_write_ad, "%d.%03d V", voltage / 1000, voltage % 1000);
+			lcd_set_cursor_position(0);
+			lcd_write_string(string_for_write_ad);
+
+			if(can_msg_received)
+			{
+				sprintf(string_for_write_can, "ID: 0x%lX, Length: %d, DATA:", can_rx_id, can_rx_length);
+				uart_0_write_string(string_for_write_can);
+				for(uint8_t i=0; i<can_rx_length;i++)
+				{
+					sprintf(string_for_write_can, " 0x%X", (unsigned)can_rx_data[i]);
+					uart_0_write_string(string_for_write_can);
+				}
+				uart_0_write_string("\r\n");
+				can_msg_received=0;
+			}
 
 
-			ADCSRA |= (1<<ADSC);
-			PORTA = adc_result>>2;
-
-			//write_voltage(adc_result);
-			//write_pi(M_PI);
-			//write_8bit(124);
-			write_hexa_num(0x1F78);
-
-
-			PORTF ^= (1<<PF1);
-			timer_task_100ms=FALSE;
+			uint8_t can_tx_data[8];
+			can_tx_data[0]=ad_value;
+			can_tx_data[1]=ad_value>>8;
+			//CAN_SendMob(1,0x1FFFFFFF,TRUE,2,can_tx_data);
+			CAN_SendMob(2,0x000007FF,FALSE,2,can_tx_data);
+			timer_task_100ms =0;
 		}
 
 		if(timer_task_500ms)
 		{
+
 			PORTF ^= (1<<PF2);
-			timer_task_500ms=FALSE;
+			timer_task_500ms=0;
 		}
+
 		if(timer_task_1s)
 		{
-			//lcd_clear_display();
-			//lcd_set_cursor_position(0);
-			//lcd_write_string("jhasdvfhdsa");
 			PORTF ^= (1<<PF3);
-			timer_task_1s=FALSE;
+			timer_task_1s=0;
 		}
+
 	}
 }
-
-
 /******************************************************************************
 * Interrupt Routines
 ******************************************************************************/
-ISR(TIMER0_COMP_vect)
+ISR(TIMER0_COMP_vect) //timer megszakítás
 {
 	timer_cnt++;
-	if((timer_cnt % 1) == 0) timer_task_10ms = TRUE;
-	if((timer_cnt % 10) == 0) timer_task_100ms = TRUE;
-	if((timer_cnt % 50) == 0) timer_task_500ms = TRUE;
-	if(timer_cnt >= 100)
-	{
-		timer_task_1s = TRUE;
-		timer_cnt = 0;
-	}
+	if((timer_cnt % 1) == 0) timer_task_10ms=1;
+	if((timer_cnt % 10) == 0) timer_task_100ms=1;
+	if((timer_cnt % 50) == 0) timer_task_500ms=1;
+	if((timer_cnt % 100) == 0) timer_task_1s=1;
 }
 
-ISR(INT0_vect)
+ISR(INT0_vect) //external interrupt
 {
-	if(PD0_re_enable_cnt == PD0_ENA_DELAY)
+	if(PD0_re_enable_cnt == PD0_ENA_DELAY) //pergésmentesítés logika
 	{
-		PORTA ^=0xff;
-		PD0_re_enable_cnt = 0;
+		PORTA ^=0x02;
+		PD0_re_enable_cnt=0;
 	}
+
 }
 
-ISR(ADC_vect)
+ISR(ADC_vect) //AD megszakítás
 {
-	adc_result = ADC;
+	ad_value = ADC;
+}
+
+ISR(USART0_RX_vect) //UART adat fogadás megszakítás
+{
+	char c = UDR0;
+	if(c == 0x7F)
+		lcd_clear_display();
+	else
+		lcd_write_char(c);
+}
+
+ISR(CANIT_vect) //CAN megszakítás
+{
+	uint8_t i, dlc;
+	uint8_t saved_page = CANPAGE;
+
+	CANPAGE = 0;	// MOb0 kiválasztása, adatindex nullázása
+
+	if ((CANSTMOB & (1<<RXOK)) != FALSE)
+	{
+		dlc = CANCDMOB & 0x0F;
+		if (dlc > sizeof can_rx_data) dlc = sizeof can_rx_data;
+
+		for (i=0; i<dlc; i++) can_rx_data[i] = CANMSG;
+
+		CANSTMOB &= ~(1<<RXOK);	// Vételkész jelző törlése
+		CAN_ReceiveEnableMob(0, can_rx_id, can_rx_extended_id, 8);
+
+		can_rx_length=dlc;
+		can_msg_received=1;
+		PORTA = PORTA ^ (1<<PA7);
+	}
+
+	CANPAGE = saved_page;
 }
