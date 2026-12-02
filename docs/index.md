@@ -14,7 +14,6 @@ A bal oldali menüben választhatod ki az aktuális hetet. Az órán készült k
 
 - [1. gyakorlat - Megszakítások, Timer0 és ciklikus feladatok](01_timer0_megszakitasok.html)
 - [2. gyakorlat - Polling, külső megszakítás és ADC](02_adc.html)
-- [CAN-kommunikáció az AT90CAN128-on](can.html)
 
 ## Előzmények
 
