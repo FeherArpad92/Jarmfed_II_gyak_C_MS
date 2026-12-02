@@ -7,7 +7,7 @@ nav_order: 4
 # CAN-kommunikáció az AT90CAN128-on
 {: .no_toc }
 
-A gyakorlaton az ADC-mintát CAN-adatkeretbe csomagoljuk, majd egy másik csomóponttól érkező keretet hardveres szűréssel fogadunk. A példa a [2024/25-ös félév 4. heti programjára]({{ site.github.repository_url }}/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) és az akkori [CAN-modulra]({{ site.github.repository_url }}/blob/4d5022c85a2b8a3253d335eff51d2e0601e90e30/gyak_1/gyak_1/can.c) épül.
+A gyakorlaton az ADC-mintát CAN-adatkeretbe csomagoljuk, majd egy másik csomóponttól érkező keretet hardveres szűréssel fogadunk. A példa a [2024/25-ös félév 4. heti programjára](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) és az akkori [CAN-modulra](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/4d5022c85a2b8a3253d335eff51d2e0601e90e30/gyak_1/gyak_1/can.c) épül.
 
 ## Tartalomjegyzék
 {: .no_toc .text-delta }
@@ -92,15 +92,15 @@ A DBC mondja meg, hogy egy azonosítóhoz milyen jelek tartoznak, mely biteken t
 fizikai érték = nyers érték × szorzó + eltolás
 ```
 
-Az órai fogadópróba és a projekt ugyanazt a `0x011` azonosítót használja. A projekt DBC-jében a decimális `17`-es azonosító a **vehicle_control** üzenet, **5 adatbájttal**. A kormányszög jel a 0. bittől indul, 16 bites, előjeles, Intel-bájtsorrendű, a szorzója `0,04`. Ha az első két bájt `64 00`, a nyers érték 100, a fizikai érték 4,0. A teljes projektkerethez az öt bájtot a DBC többi jelének kiosztása szerint is ki kell tölteni. [Projektfeladatok leírása]({{ site.github.repository_url }}/blob/main_2024/projekfeladatok.pdf) · [DBC-fájl]({{ site.github.repository_url }}/blob/main_2024/jarmfed_projektfeladatok_v1.dbc)
+Az órai fogadópróba és a projekt ugyanazt a `0x011` azonosítót használja. A projekt DBC-jében a decimális `17`-es azonosító a **vehicle_control** üzenet, **5 adatbájttal**. A kormányszög jel a 0. bittől indul, 16 bites, előjeles, Intel-bájtsorrendű, a szorzója `0,04`. Ha az első két bájt `64 00`, a nyers érték 100, a fizikai érték 4,0. A teljes projektkerethez az öt bájtot a DBC többi jelének kiosztása szerint is ki kell tölteni. [Projektfeladatok leírása](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2024/projekfeladatok.pdf) · [DBC-fájl](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2024/jarmfed_projektfeladatok_v1.dbc)
 
 ## 6. Megoldás és letölthető forrásfájlok
 
-- <a href="{{ '/code/can/main.c' | relative_url }}" download>main.c — a teljes órai megoldás</a>
-- <a href="{{ '/code/can/can.c' | relative_url }}" download>can.c — az AT90CAN128 CAN-meghajtója</a>
-- <a href="{{ '/code/can/can.h' | relative_url }}" download>can.h — a meghajtó felülete</a>
+- [main.c — a teljes órai megoldás](code/can/main.c)
+- [can.c — az AT90CAN128 CAN-meghajtója](code/can/can.c)
+- [can.h — a meghajtó felülete](code/can/can.h)
 
-A Microchip Studio AT90CAN128 projektben cseréld a korábbi `main.c` fájlt az órai változatra, és add hozzá a `can.c` és a `can.h` fájlt. Az előző gyakorlat kész LCD-modulját használd hozzá. [lcd.c]({{ site.github.repository_url }}/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h]({{ site.github.repository_url }}/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
+A Microchip Studio AT90CAN128 projektben cseréld a korábbi `main.c` fájlt az órai változatra, és add hozzá a `can.c` és a `can.h` fájlt. Az előző gyakorlat kész LCD-modulját használd hozzá. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
 
 A Timer0 közel 100 ms-onként ütemezi az ADC-minta küldését. A főprogram az ADC megszakításkezelőjétől átvett 16 bites mintát két bájtra bontja, és a standard `0x7FF` azonosítóval küldi el. Az LCD kizárólag az első sort használja. Körülbelül másodpercenként a következő nézetre vált, a bájtokat egyetlen vett keretből mutatja végig.
 
