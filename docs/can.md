@@ -7,7 +7,7 @@ nav_order: 4
 # CAN-kommunikáció az AT90CAN128-on
 {: .no_toc }
 
-A gyakorlaton az AT90CAN128 ADC0 mintáját az LCD első sorában jelenítjük meg, és körülbelül 100 ms-onként elküldjük egy Vector CAN-interfésznek. CANalyzerben vagy CANoe-ban először a keret nyers bájtjait nézzük meg, majd a bővített projekt-DBC-vel megjelenítjük az ADC-jelet számmal és grafikonon.
+A gyakorlaton az AT90CAN128 ADC0 mintáját az LCD első sorában jelenítjük meg, és körülbelül 100 ms-onként elküldjük egy Vector CAN-interfésznek. CANalyzerben vagy CANoe-ban először a keret nyers bájtjait nézzük meg, majd a projekt-DBC egy helyi másolatában, a CANdb++ Editorban felvesszük az ADC-jelet, és megjelenítjük számmal és grafikonon.
 
 Az adási példa a [2024/25-ös félév 4. heti programjának](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) ADC-küldésére épül.
 
@@ -83,31 +83,17 @@ can_try_send(0x7FFu, false, data, sizeof data);
 
 A `0x02AB` minta decimálisan **683**. A Trace ablakban az adatmező `AB 02`, az LCD első sorában pedig `ADC:  683`.
 
-## 4. Mit mond a DBC?
+## 4. Órai feladat a CANdb++ Editorban
 
-A [meglévő projekt-DBC-be](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc) az utolsó üzenet után, a megjegyzések és attribútumok előtt kerül ez a két sor. Az első sor a CAN-üzenetet, a második az adatmezőben elhelyezett ADC-jelet adja meg.
+Nyisd meg az [eredeti projekt-DBC](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc) helyi másolatát. A meglévő üzenetek mellé vedd fel az ADC-üzenetet, majd rendeld hozzá a nyers ADC-jelet. Az üzenetazonosítót és a DLC-t a Trace-ből, a jel bithelyét és bájtsorrendjét a küldő C-kódjából olvasd ki. A CANdb++ **Layout** nézetében ellenőrizd, hogy a 10 bites jel a két bájt megfelelő bitjeire került.
 
-```text
-BO_ 2047 ADC_Measurement: 2 Vector__XXX
- SG_ ADC_raw : 0|10@1+ (1,0) [0|1023] "count" Vector__XXX
-```
-
-| Mező | Jelentés |
-|---|---|
-| `2047` | Decimális CAN-azonosító, hexadecimálisan `0x7FF`. |
-| `ADC_Measurement: 2` | Az üzenet neve és a kétbájtos adatmező hossza. |
-| `0` és `10` | A jel kezdőbitje 0, hossza 10 bit. A két adatbájt maradék hat bitje nulla. |
-| `@1+` | Intel (little-endian) bájtsorrend, előjel nélküli jel. |
-| `(1,0)` | Szorzó 1, eltolás 0. A megjelenített szám az ADC nyers értéke. |
-| `[0\|1023] "count"` | A jel tartománya és egysége. |
-
-Az `AB 02` bájtokból az egyszerű számítás `0xAB + 256 × 0x02 = 683`. Az adatmező két bájt, a benne leírt jel 10 bit. A DBC a Vector értelmezését adja meg. Mindkét nézetben ugyanazt a mért keretet hasonlítsd össze. A CANdb++ Editorban a **Messages** és **Signals** nézetben mutasd meg az üzenetet és a jel mezőit.
+Az `AB 02` bájtokból az egyszerű számítás `0xAB + 256 × 0x02 = 683`. Ugyanezt a mintát figyeld meg a nyers és a dekódolt nézetben.
 
 ## 5. Mit nézzünk meg a Vectorban?
 
 1. **Élő mérés.** CANalyzerben vagy CANoe-ban rendeld a konfiguráció CAN-csatornáját a ténylegesen bekötött Vector hardvercsatornához. A **Hardware → Network Hardware** beállításnál válaszd a klasszikus CAN-t, **500 kbit/s** sebességgel és normál üzemmódban. Kétcsomópontos próba esetén a Vector adja az ACK-ot, ezért a csak figyelő *Silent* mód nem megfelelő.
 2. **Trace, nyers nézet.** Indíts mérést, szűrj a `0x7FF` azonosítóra, és mutasd meg a **Channel**, **ID**, **DLC**, **Data** mezőket. A kétbájtos keret nagyjából 100 ms-onként jelenik meg. A Vector oldaláról ez vétel (**Rx**).
-3. **A projekt-DBC betöltése.** Állítsd le a mérést. Ha a projekt-DBC már hozzá van rendelve a csatornához, töltsd újra a kibővített változatot. Első hozzárendeléskor CANoe-ban válaszd a megfelelő hálózatot a **Simulation Setup** nézetben. CANalyzerben nyisd meg az **Analysis & Stimulation → Database Management** ablakot, és a megfelelő CAN-csatornán add hozzá a `jarmfed_projektfeladatok_v1.dbc` fájlt. Indítsd újra a mérést, és kapcsold be a szimbolikus megjelenítést, ha az ablak nyers nézetben maradt.
+3. **A helyi DBC használata.** Állítsd le a mérést, végezd el a CANdb++ feladatot, majd rendeld az órán szerkesztett helyi másolatot a mért CAN-csatornához. CANoe-ban válaszd a megfelelő hálózatot a **Simulation Setup** nézetben. CANalyzerben nyisd meg az **Analysis & Stimulation → Database Management** ablakot, és a megfelelő CAN-csatornán add hozzá a helyi DBC-t. Ha a csatornához már az eredeti fájl van rendelve, annak helyére válaszd a szerkesztett másolatot. Indítsd újra a mérést.
 4. **Jel és grafikon.** A **Trace** ablakban keresd az `ADC_Measurement` üzenetet. A **Data** vagy **Graphics** ablakban a jelválasztóval add hozzá az `ADC_Measurement → ADC_raw` jelet. Állítsd a potenciométert lassan. Az LCD nyers száma és a Vectorban dekódolt érték egyezik ugyanannál a mintánál, a Graphics ablak pedig az időbeli változást mutatja.
 
 Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját és az ID standard formátumát. Ha keret sincs, kezdd a Vector csatornakiosztásával, a bitsebességgel, az aktív üzemmóddal és a kábelezéssel.
@@ -119,7 +105,7 @@ Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját é
 - [main.c — a teljes órai program](code/can/main.c)
 - [can.c — az AT90CAN128 CAN-meghajtója](code/can/can.c)
 - [can.h — a meghajtó fejléce](code/can/can.h)
-- [jarmfed_projektfeladatok_v1.dbc — a bővített projektadatbázis](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc)
+- [jarmfed_projektfeladatok_v1.dbc — az eredeti projektadatbázis](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc)
 
 Microchip Studio alatt a `main.c`, `can.c` és `can.h` fájlokhoz az előző gyakorlat LCD-modulja kell. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
 
