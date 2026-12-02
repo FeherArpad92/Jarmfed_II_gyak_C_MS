@@ -1,15 +1,28 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <util/atomic.h>
 
 #include "can.h"
 #include "lcd.h"
 
+#define CAN_TX_MOB 2u
+#define CAN_RX_MOB 0u
 #define ADC_TX_ID 0x7FFu
+#define CAN_RX_ID 0x011u
+#define CAN_RX_EXPECTED_DLC 5u
 #define LCD_COLUMNS 16u
 #define BYTES_PER_VIEW 4u
 
+typedef struct {
+    uint8_t length;
+    uint8_t data[8];
+    bool length_warning;
+} can_rx_frame_t;
+
+static volatile can_rx_frame_t rx_frame;
+static volatile bool rx_ready;
 static volatile bool task_100ms;
 static volatile uint16_t adc_sample;
 
@@ -25,6 +38,40 @@ ISR(TIMER0_COMP_vect)
 ISR(ADC_vect)
 {
     adc_sample = ADC;
+}
+
+ISR(CANIT_vect)
+{
+    const uint8_t saved_page = CANPAGE;
+    CANPAGE = CAN_RX_MOB << 4;
+    const uint8_t status = CANSTMOB;
+
+    if (status & _BV(RXOK)) {
+        const uint8_t dlc = CANCDMOB & 0x0Fu;
+        const uint8_t length = dlc > 8u ? 8u : dlc;
+        for (uint8_t i = 0; i < length; ++i) {
+            rx_frame.data[i] = CANMSG;
+        }
+        rx_frame.length = length;
+        rx_frame.length_warning = (status & _BV(DLCW)) != 0;
+        rx_ready = true;
+        CAN_ReceiveEnableMob(CAN_RX_MOB, CAN_RX_ID, 0u, CAN_RX_EXPECTED_DLC);
+    }
+
+    CANPAGE = saved_page;
+}
+
+static bool can_take_rx(can_rx_frame_t *frame)
+{
+    bool ready = false;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        if (rx_ready) {
+            *frame = rx_frame;
+            rx_ready = false;
+            ready = true;
+        }
+    }
+    return ready;
 }
 
 static void lcd_show_first_row(const char *text)
@@ -71,6 +118,7 @@ int main(void)
     lcd_init();
     lcd_show_summary(0, NULL);
     can_init();
+    CAN_ReceiveEnableMob(CAN_RX_MOB, CAN_RX_ID, 0u, CAN_RX_EXPECTED_DLC);
 
     /* PF0/ADC0, external AREF, ADC clock 8 MHz / 128. */
     DDRF &= ~_BV(DDF0);
@@ -108,8 +156,8 @@ int main(void)
         }
 
         ADCSRA |= _BV(ADSC);
-        const uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
-        can_try_send(ADC_TX_ID, false, data, sizeof data);
+        uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
+        CAN_SendMob(CAN_TX_MOB, ADC_TX_ID, 0u, sizeof data, data);
 
         if (++display_ticks < 10u) {
             continue;

@@ -77,8 +77,8 @@ A vezérlőnek 15 üzenetobjektuma (*Message Object*, MOb) van, 0-tól 14-ig. A 
 Az ADC megszakításkezelő tárolja a 10 bites mintát. A főprogram egy közös másolatból frissíti az LCD-t és tölti fel a CAN-adatmezőt, így egy minta mindkét helyen ugyanazt az értéket jelenti. A Timer0 tíz időzítőeseményenként ad jelet a feladathoz. Az ADC nyers értéke 0–1023.
 
 ```c
-const uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
-can_try_send(0x7FFu, false, data, sizeof data);
+uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
+CAN_SendMob(2u, 0x7FFu, 0u, sizeof data, data);
 ```
 
 A `0x02AB` minta decimálisan **683**. A Trace ablakban az adatmező `AB 02`, az LCD első sorában pedig `ADC:  683` vagy a vételi összefoglalóban `A 683`.
@@ -102,9 +102,9 @@ Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját é
 
 ## 6. CAN-vétel a Vector felől
 
-A 0-s MOb a standard `0x011` adatkeretet fogadja. Ez az eredeti projekt-DBC-ben a `vehicle_control` üzenet, **DLC 5**. A `CANIDT1–4` címke `02 20 00 00`, a `CANIDM1–4` maszk `FF E0 00 05`. Az utolsó maszkbájt az `IDE` és az `RTR` egyezését is megköveteli.
+A `main.c` az inicializáláskor a `CAN_ReceiveEnableMob(0u, 0x011u, 0u, 5u)` hívással készíti elő a vételt. A 0-s MOb a standard `0x011` adatkeretet fogadja. Ez az eredeti projekt-DBC-ben a `vehicle_control` üzenet, **DLC 5**. A `CANIDT1–4` címke `02 20 00 00`, a `CANIDM1–4` maszk `FF E0 00 05`. Az utolsó maszkbájt az `IDE` és az `RTR` egyezését is megköveteli.
 
-A `CANIT_vect` kezelő elmenti a `CANPAGE`-et, kiválasztja a 0-s MOb-ot, majd `RXOK` esetén kiolvassa a DLC-t és a `CANMSG` adatbájtjait. A vétel után újraélesíti a MOb-ot, és visszaállítja a korábbi lapot. A főprogram a `can_take_rx()` függvénnyel veszi át a legutóbbi keretet.
+A `main.c`-ben található `CANIT_vect` kezelő elmenti a `CANPAGE`-et, kiválasztja a 0-s MOb-ot, majd `RXOK` esetén kiolvassa a DLC-t és a `CANMSG` adatbájtjait. A vétel után a `CAN_ReceiveEnableMob()` hívással újraélesíti a MOb-ot, és visszaállítja a korábbi lapot. A főprogram a `can_take_rx()` függvénnyel veszi át a legutóbbi keretet.
 
 **Próba.** A Vector **Interactive Generator** ablakából küldj standard `0x011` adatkeretet, DLC 5-tel, `01 02 03 04 05` adatmezővel. A panel első LCD-sora körülbelül másodpercenként vált az összefoglaló és a vett bájtok között:
 
@@ -119,7 +119,7 @@ A `683` a példa ADC-értéke. A DLC utáni `!` a várt 5 bájttól eltérő DLC
 ## 7. Megoldás és letölthető fájlok
 
 - [main.c — a teljes órai program](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/main.c)
-- [can.c — az AT90CAN128 CAN-meghajtója](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.c)
+- [can.c — CAN_SendMob és CAN_ReceiveEnableMob](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.c)
 - [can.h — a meghajtó fejléce](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.h)
 - [jarmfed_projektfeladatok_v1.dbc — az eredeti projektadatbázis](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/jarmfed_projektfeladatok_v1.dbc)
 
