@@ -7,7 +7,7 @@ nav_order: 4
 # CAN-kommunikáció az AT90CAN128-on
 {: .no_toc }
 
-A gyakorlaton az AT90CAN128 ADC0 mintáját az LCD első sorában jelenítjük meg, és körülbelül 100 ms-onként elküldjük egy Vector CAN-interfésznek. CANalyzerben vagy CANoe-ban először a keret nyers bájtjait nézzük meg, majd a projekt-DBC egy helyi másolatában, a CANdb++ Editorban felvesszük az ADC-jelet, és megjelenítjük számmal és grafikonon.
+A gyakorlaton az AT90CAN128 ADC0 mintáját az LCD első sorában jelenítjük meg, és körülbelül 100 ms-onként elküldjük egy Vector CAN-interfésznek. CANalyzerben vagy CANoe-ban először a keret nyers bájtjait nézzük meg, majd a projekt-DBC egy helyi másolatában, a CANdb++ Editorban felvesszük az ADC-jelet, és megjelenítjük számmal és grafikonon. Ezután a Vector felől küldött keretet is kiolvassuk a panelen.
 
 Az adási példa a [2024/25-ös félév 4. heti programjának](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) ADC-küldésére épül.
 
@@ -81,7 +81,7 @@ const uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
 can_try_send(0x7FFu, false, data, sizeof data);
 ```
 
-A `0x02AB` minta decimálisan **683**. A Trace ablakban az adatmező `AB 02`, az LCD első sorában pedig `ADC:  683`.
+A `0x02AB` minta decimálisan **683**. A Trace ablakban az adatmező `AB 02`, az LCD első sorában pedig `ADC:  683` vagy a vételi összefoglalóban `A 683`.
 
 ## 4. Órai feladat a CANdb++ Editorban
 
@@ -100,7 +100,23 @@ Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját é
 
 [Vector csatorna-beállítás és Trace](https://support.vector.com/kb?id=kb_article_view&spa=1&sys_kb_id=f1177e831b0aac5099dfa64f2e4bcb2e&sysparm_article=KB0011439) · [DBC hozzárendelése hálózathoz CANoe-ban](https://support.vector.com/kb?id=kb_article_view&sysparm_article=KB0012338) · [Vector CANalyzer bevezető](https://www.vector.com/dam/jcr%3Aca5c0db1-1239-4063-bce1-456fe9b053c4/CANalyzer_ForBeginners_A4.2026-09-09-06-08-42.pdf)
 
-## 6. Megoldás és letölthető fájlok
+## 6. CAN-vétel a Vector felől
+
+A 0-s MOb a standard `0x011` adatkeretet fogadja. Ez az eredeti projekt-DBC-ben a `vehicle_control` üzenet, **DLC 5**. A `CANIDT1–4` címke `02 20 00 00`, a `CANIDM1–4` maszk `FF E0 00 05`. Az utolsó maszkbájt az `IDE` és az `RTR` egyezését is megköveteli.
+
+A `CANIT_vect` kezelő elmenti a `CANPAGE`-et, kiválasztja a 0-s MOb-ot, majd `RXOK` esetén kiolvassa a DLC-t és a `CANMSG` adatbájtjait. A vétel után újraélesíti a MOb-ot, és visszaállítja a korábbi lapot. A főprogram a `can_take_rx()` függvénnyel veszi át a legutóbbi keretet.
+
+**Próba.** A Vector **Interactive Generator** ablakából küldj standard `0x011` adatkeretet, DLC 5-tel, `01 02 03 04 05` adatmezővel. A panel első LCD-sora körülbelül másodpercenként vált az összefoglaló és a vett bájtok között:
+
+```text
+A 683 RX011/5
+RX0 01 02 03 04
+RX4 05
+```
+
+A `683` a példa ADC-értéke. A DLC utáni `!` a várt 5 bájttól eltérő DLC-t jelzi. A panel továbbra is küldi az ADC-mintát a `0x7FF` azonosítón.
+
+## 7. Megoldás és letölthető fájlok
 
 - [main.c — a teljes órai program](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/main.c)
 - [can.c — az AT90CAN128 CAN-meghajtója](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2026/can.c)

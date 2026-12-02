@@ -2,7 +2,7 @@
 
 ## CAN-gyakorlat – teljes C-megoldás
 
-Az ADC-érték az LCD első során jelenik meg, és CAN-en megy a Vectornak.
+A panel CAN-en küldi az ADC-értéket a Vectornak, és az LCD első sorában jeleníti meg a mért értéket és a vett CAN-adatokat.
 
 - [main.c](main.c) – a teljes órai program a `main()` függvénnyel
 - [can.c](can.c) és [can.h](can.h) – CAN-meghajtó
