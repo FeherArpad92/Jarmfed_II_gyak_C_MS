@@ -7,7 +7,9 @@ nav_order: 4
 # CAN-kommunikáció az AT90CAN128-on
 {: .no_toc }
 
-A gyakorlaton az ADC-mintát CAN-adatkeretbe csomagoljuk, majd egy másik csomóponttól érkező keretet hardveres szűréssel fogadunk. A példa a [2024/25-ös félév 4. heti programjára](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) és az akkori [CAN-modulra](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/4d5022c85a2b8a3253d335eff51d2e0601e90e30/gyak_1/gyak_1/can.c) épül.
+A gyakorlaton az AT90CAN128 ADC0 mintáját az LCD első sorában jelenítjük meg, és körülbelül 100 ms-onként elküldjük egy Vector CAN-interfésznek. CANalyzerben vagy CANoe-ban először a keret nyers bájtjait nézzük meg, majd saját DBC-fájllal megjelenítjük az ADC-jelet számmal és grafikonon.
+
+Az adási példa a [2024/25-ös félév 4. heti programjának](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/254a0400e8849bf7c402d5126aacd050a152f5ee/gyak_1/gyak_1/main.c) ADC-küldésére épül.
 
 ## Tartalomjegyzék
 {: .no_toc .text-delta }
@@ -58,60 +60,68 @@ Mintavételi pont = (1 + 3 + 2) / 8 = 75%
 
 A beállítás a tényleges 8 MHz-es I/O-órajelre érvényes. A C-ben megadott `F_CPU` makró nem állítja át a hardver órajelét. Az adatlap 19-2. táblázatában mindig az órajel és a kívánt bitsebesség közös sorát kell megkeresni.
 
-## 3. Üzenetobjektumok és regiszterek
+## 3. Az ADC-minta küldése
 
-A vezérlőnek 15 üzenetobjektuma (*Message Object*, MOb) van, 0-tól 14-ig. Egy MOb saját azonosítót, szűrőt, állapotot és nyolcbájtos adatpuffert tartalmaz. A MOb-regiszterek közös címeken érhetők el. A `CANPAGE = mob << 4` kiválasztja az objektumot, nullázza a bájtindexet és bekapcsolva hagyja az automatikus léptetést.
+A vezérlőnek 15 üzenetobjektuma (*Message Object*, MOb) van, 0-tól 14-ig. A közös MOb-regiszterek közül a `CANPAGE = 0x20` a 2-es MOb-ot választja, a bájtindexet nullázza és engedélyezve hagyja az automatikus léptetést.
 
-| Regiszter | Mire használjuk? |
+| Regiszter | Használat a példában |
 |---|---|
-| `CANGCON`, `CANGSTA` | Reset, engedélyezés és a tényleges engedélyezett állapot (`ENFG`) ellenőrzése. |
-| `CANPAGE` | MOb-választás és adatbájtindex. |
-| `CANIDT1–4`, `CANIDM1–4` | Azonosítócímke és összehasonlító maszk. A maszk 1-es bitjén egyezés kell, a 0-s bitjén az eltérés megengedett. |
-| `CANCDMOB` | Üzemmód (`CONMOB[1:0]`: `00` tiltás, `01` adás, `10` vétel, `11` keretpufferes vétel), formátum (`IDE`) és hossz (`DLC`). |
-| `CANSTMOB` | Vételkész (`RXOK`), adáskész (`TXOK`), hosszeltérés (`DLCW`) és MOb-hibák. |
-| `CANMSG` | A kiválasztott MOb aktuális adatbájtja. Minden hozzáférés után tovább lép a bájtindex, ha `AINC=0`. |
-| `CANGIE`, `CANIE1/2` | A CAN eseménytípus és az adott MOb megszakításának engedélyezése. |
+| `CANGCON`, `CANGSTA` | Reset, engedélyezés és az `ENFG` aktív állapot ellenőrzése. |
+| `CANEN2` | Az `ENMOB2` bit mutatja, van-e még függő adás. |
+| `CANPAGE` | A 2-es MOb és az első adatbájt kiválasztása. |
+| `CANIDT1–4` | Az azonosító címkéje. A standard `0x7FF` azonosító a `FF E0 00 00` bájtokra kerül. |
+| `CANMSG` | Az ADC-minta alsó, majd felső bájtja. A bájtindex minden írás után lép. |
+| `CANCDMOB` | Az adást indító írás egyszerre állítja be a módot (`CONMOB=01`), a standard formátumot (`IDE=0`) és a hosszt (`DLC=2`). |
+| `CANSTMOB` | A `TXOK` sikeres adás után áll be. Az alkalmazás a következő próbánál a MOb foglaltságát ellenőrzi. |
 
-### Standard szűrő a `0x011` azonosítóra
+Az ADC megszakításkezelő tárolja a 10 bites mintát. A főprogram egy közös másolatból frissíti az LCD-t és tölti fel a CAN-adatmezőt, így egy minta mindkét helyen ugyanazt az értéket jelenti. A Timer0 tíz időzítőeseményenként ad jelet a feladathoz. Az ADC nyers értéke 0–1023.
 
-Az ID felső nyolc bitje a `CANIDT1` regiszterbe kerül, az alsó három bit a `CANIDT2` 7:5 bitjére. A `0x011` címkéje így `CANIDT1=0x02`, `CANIDT2=0x20`, `CANIDT3=0x00`, `CANIDT4=0x00`. A `CANIDM1–4` maszk `FF E0 00 05`. Az első két bájt mind a 11 ID-bitet ellenőrzi. Az utolsó bájtban az `IDEMSK` és az `RTRMSK` a standard formátumot (`IDE=0`) és az adatkeretet (`RTRTAG=0`) is feltétellé teszi.
-
-Vételkor a beérkező DLC felülírja a beállított DLC-t. A kettő eltérését a `DLCW` jelzi. Az alkalmazás a szoftverben ellenőrizheti, hogy az adott üzenethez megfelelő számú bájt érkezett-e.
-
-## 4. Adás és vétel a gyakorlaton
-
-**Adás.** A régi program a 100 ms-os feladatban a 2-es MOb-bal küldött egy standard `0x7FF` azonosítójú, kétbájtos keretet. Az alsó bájt került előre. Például a `0x02AB` ADC-mintából `AB 02` lesz. Egy szabad adó MOb kiválasztása után töröljük a korábbi állapotot, beírjuk az azonosítót és a `CANMSG`-be egymás után a két bájtot. A `CANCDMOB` végső írása egyszerre állítja be az adási módot, az `IDE` bitet és a DLC-t. A `TXOK` a sikeres adás után áll be.
-
-**Vétel.** A 0-s MOb a standard `0x011` adatkereteket fogadja. Az `RXOK` eseményhez a `CANIE2.IEMOB0`, a `CANGIE.ENRX` és a `CANGIE.ENIT` bitek, valamint az AVR globális megszakításengedélye szükséges. A `CANIT_vect` kezelőben elmentjük a `CANPAGE`-et, kiválasztjuk a 0-s MOb-ot, és `RXOK` esetén kiolvassuk a DLC-t és legfeljebb nyolc adatbájtot. Utána töröljük az állapotjelzést, újraélesítjük a vételt és visszaállítjuk a mentett lapot. A mai példában a főprogram jeleníti meg a vett bájtokat az LCD-n. Az ISR-ben csak a keret átvételéhez szükséges munka marad.
-
-## 5. A projektfeladatok DBC-leírása
-
-A DBC mondja meg, hogy egy azonosítóhoz milyen jelek tartoznak, mely biteken találhatók, hogyan értelmezzük az előjelet és a bájtsorrendet, és hogyan számítjuk ki a fizikai értéket:
-
-```text
-fizikai érték = nyers érték × szorzó + eltolás
+```c
+const uint8_t data[] = {(uint8_t)sample, (uint8_t)(sample >> 8)};
+can_try_send(0x7FFu, false, data, sizeof data);
 ```
 
-Az órai fogadópróba és a projekt ugyanazt a `0x011` azonosítót használja. A projekt DBC-jében a decimális `17`-es azonosító a **vehicle_control** üzenet, **5 adatbájttal**. A kormányszög jel a 0. bittől indul, 16 bites, előjeles, Intel-bájtsorrendű, a szorzója `0,04`. Ha az első két bájt `64 00`, a nyers érték 100, a fizikai érték 4,0. A teljes projektkerethez az öt bájtot a DBC többi jelének kiosztása szerint is ki kell tölteni. [Projektfeladatok leírása](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2024/projekfeladatok.pdf) · [DBC-fájl](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/main_2024/jarmfed_projektfeladatok_v1.dbc)
+A `0x02AB` minta decimálisan **683**. A Trace ablakban az adatmező `AB 02`, az LCD első sorában pedig `ADC:  683`.
 
-## 6. Megoldás és letölthető forrásfájlok
+## 4. Mit mond a DBC?
 
-- [main.c — a teljes órai megoldás](code/can/main.c)
-- [can.c — az AT90CAN128 CAN-meghajtója](code/can/can.c)
-- [can.h — a meghajtó felülete](code/can/can.h)
+A [gyakorlat DBC-fájlja](code/can/adc_vector.dbc) a keretet és a keretben elhelyezett jelet írja le.
 
-A Microchip Studio AT90CAN128 projektben cseréld a korábbi `main.c` fájlt az órai változatra, és add hozzá a `can.c` és a `can.h` fájlt. Az előző gyakorlat kész LCD-modulját használd hozzá. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
+```text
+BO_ 2047 ADC_Measurement: 2 AT90CAN128
+ SG_ ADC_raw : 0|10@1+ (1,0) [0|1023] "count" VectorPC
+```
 
-A Timer0 közel 100 ms-onként ütemezi az ADC-minta küldését. A főprogram az ADC megszakításkezelőjétől átvett 16 bites mintát két bájtra bontja, és a standard `0x7FF` azonosítóval küldi el. Az LCD kizárólag az első sort használja. Körülbelül másodpercenként a következő nézetre vált, a bájtokat egyetlen vett keretből mutatja végig.
-
-| LCD első sora | Jelentés |
+| Mező | Jelentés |
 |---|---|
-| `A 683 RX---` | Az ADC nyers értéke 683, a szűrőnek megfelelő keret még nem érkezett. |
-| `A 683 RX011/8` | A vett keret standard ID-ja `0x011`, a hossza 8 bájt. A hossz után megjelenő `!` DLC-eltérést jelez. |
-| `RX0 01 02 03 04` | A vett keret 0–3. adatbájtja. |
-| `RX4 05 06 07 08` | A vett keret 4–7. adatbájtja. Ez a nézet öt vagy több adatbájtnál jelenik meg. |
+| `2047` | Decimális CAN-azonosító, hexadecimálisan `0x7FF`. |
+| `ADC_Measurement: 2` | Az üzenet neve és a kétbájtos adatmező hossza. |
+| `0` és `10` | A jel kezdőbitje 0, hossza 10 bit. A két adatbájt maradék hat bitje nulla. |
+| `@1+` | Intel (little-endian) bájtsorrend, előjel nélküli jel. |
+| `(1,0)` | Szorzó 1, eltolás 0. A megjelenített szám az ADC nyers értéke. |
+| `[0\|1023] "count"` | A jel tartománya és egysége. |
 
-**Próba.** Küldj a padon egy standard `0x011` adatkeretet 500 kbit/s sebességen a `01 02 03 04 05 06 07 08` bájtokkal. Az LCD-n jelenjen meg a három fenti vételi nézet. Ötbájtos keretnél az összefoglalóban `/5!`, az utolsó nézetben egy bájt látszik. A buszon közben körülbelül 100 ms-onként megjelenik az ADC-minta a `0x7FF` azonosítón.
+Az `AB 02` bájtokból az egyszerű számítás `0xAB + 256 × 0x02 = 683`. Az adatmező két bájt, a benne leírt jel 10 bit. A DBC a Vector értelmezését adja meg. Mindkét nézetben ugyanazt a mért keretet hasonlítsd össze. A CANdb++ Editorban a **Messages** és **Signals** nézetben mutasd meg az üzenetet és a jel mezőit.
+
+## 5. Mit nézzünk meg a Vectorban?
+
+1. **Élő mérés.** CANalyzerben vagy CANoe-ban rendeld a konfiguráció CAN-csatornáját a ténylegesen bekötött Vector hardvercsatornához. A **Hardware → Network Hardware** beállításnál válaszd a klasszikus CAN-t, **500 kbit/s** sebességgel és normál üzemmódban. Kétcsomópontos próba esetén a Vector adja az ACK-ot, ezért a csak figyelő *Silent* mód nem megfelelő.
+2. **Trace, nyers nézet.** Indíts mérést, szűrj a `0x7FF` azonosítóra, és mutasd meg a **Channel**, **ID**, **DLC**, **Data** mezőket. A kétbájtos keret nagyjából 100 ms-onként jelenik meg. A Vector oldaláról ez vétel (**Rx**).
+3. **DBC hozzárendelése.** Állítsd le a mérést. A konfiguráció **Databases** részében add hozzá az `adc_vector.dbc` fájlt ugyanahhoz a CAN hálózathoz vagy csatornához. CANoe-ban ez a **Simulation Setup** hálózata alatt található. CANalyzerben nyisd meg az **Analysis & Stimulation → Database Management** ablakot, majd a bekötött CAN-csatorna helyi menüjében válaszd az **Add Database** lehetőséget. Indítsd újra a mérést, és kapcsold be a szimbolikus megjelenítést, ha az ablak nyers nézetben maradt.
+4. **Jel és grafikon.** A **Trace** ablakban keresd az `ADC_Measurement` üzenetet. A **Data** vagy **Graphics** ablakban a jelválasztóval add hozzá az `ADC_Measurement → ADC_raw` jelet. Állítsd a potenciométert lassan. Az LCD nyers száma és a Vectorban dekódolt érték egyezik ugyanannál a mintánál, a Graphics ablak pedig az időbeli változást mutatja.
+
+Ha a nyers keret látszik, de a jel neve nem, ellenőrizd a DBC csatornáját és az ID standard formátumát. Ha keret sincs, kezdd a Vector csatornakiosztásával, a bitsebességgel, az aktív üzemmóddal és a kábelezéssel.
+
+[Vector csatorna-beállítás és Trace](https://support.vector.com/kb?id=kb_article_view&spa=1&sys_kb_id=f1177e831b0aac5099dfa64f2e4bcb2e&sysparm_article=KB0011439) · [DBC hozzárendelése hálózathoz CANoe-ban](https://support.vector.com/kb?id=kb_article_view&sysparm_article=KB0012338) · [Vector CANalyzer bevezető](https://www.vector.com/dam/jcr%3Aca5c0db1-1239-4063-bce1-456fe9b053c4/CANalyzer_ForBeginners_A4.2026-09-09-06-08-42.pdf)
+
+## 6. Megoldás és letölthető fájlok
+
+- [main.c — a teljes órai program](code/can/main.c)
+- [can.c — az AT90CAN128 CAN-meghajtója](code/can/can.c)
+- [can.h — a meghajtó fejléce](code/can/can.h)
+- [adc_vector.dbc — CANalyzer/CANoe adatbázis](code/can/adc_vector.dbc)
+
+Microchip Studio alatt a `main.c`, `can.c` és `can.h` fájlokhoz az előző gyakorlat LCD-modulja kell. [lcd.c](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.c) · [lcd.h](https://github.com/FeherArpad92/Jarmfed_II_gyak_C_MS/blob/ef66fe51a23ffafcbb876526cdfcc57ba6c41ed0/gyak/gyak/lcd.h)
 
 <details markdown="1">
 <summary>A teljes órai program — main.c</summary>
@@ -142,10 +152,8 @@ A Timer0 közel 100 ms-onként ütemezi az ADC-minta küldését. A főprogram a
 
 ## Ellenőrző kérdések
 
-1. Miért nem küld sikeresen egy magában álló adó?
-2. Mekkora a bitidő 500 kbit/s mellett, és hány időkvantum után van a mintavételi pont az órai beállításban?
-3. Milyen bájtokat olvasunk, ha `CANPAGE=0x20`, és egymás után kétszer olvasunk a `CANMSG`-ből?
-4. Miért kell a 0-s MOb-ot újból vételre állítani `RXOK` után?
-5. Melyik DBC-mező dönti el, hogy egy nyers értéket előjeles számként értelmezünk-e?
+1. Miért kétbájtos a keret, ha az ADC csak 10 bites?
+2. Melyik üzenetazonosító és milyen beállítás köti össze a Trace keretét a DBC-vel?
+3. Milyen nyers bájtokat és milyen `ADC_raw` értéket kell látni a legnagyobb, 1023-as ADC-kódnál?
 
-**Adatlap:** Atmel, *AT90CAN32/64/128*, 7679H–CAN–08/08, 19. fejezet (234–268. o.). A MOb-ok és a szűrő a 19.5. szakaszban, a regiszterek a 19.10–19.11. szakaszokban, az időzítési példák a 267–268. oldalon találhatók.
+**Adatlap:** Atmel, *AT90CAN32/64/128*, 7679H–CAN–08/08, 19. fejezet (234–268. o.).
