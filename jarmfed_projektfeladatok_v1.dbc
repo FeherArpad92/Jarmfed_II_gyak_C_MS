@@ -95,6 +95,9 @@ BO_ 510 time_date: 5 Vector__XXX
  SG_ year : 0|7@1+ (1,0) [0|0] "" Vector__XXX
 
 
+BO_ 2047 ADC_Measurement: 2 Vector__XXX
+ SG_ ADC_raw : 0|10@1+ (1,0) [0|1023] "count" Vector__XXX
+
 
 CM_ SG_ 510 year "Actual year from 2000";
 BA_DEF_  "MultiplexExtEnabled" ENUM  "No","Yes";
